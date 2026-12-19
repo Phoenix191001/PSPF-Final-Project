@@ -14,7 +14,6 @@
 #include <stdio.h>    /* printf, fopen, fgets, fprintf, sscanf */
 #include <stdlib.h>   /* atoi, exit */
 #include <string.h>   /* strcpy */
-#include <time.h>     /* time, localtime: the computer clock */
 
 struct Patient {
     int id, age, urgency, status;
@@ -38,8 +37,7 @@ struct Appointment appts[100];
 int patientCount = 0, doctorCount = 0, apptCount = 0;
 
 char urgencyNames[4][12] = {"", "emergency", "urgent", "routine"};
-int useComputerClock = 0, typedTime = 0;
-time_t startSeconds;
+int now = 0;                      /* the clinic time in minutes, typed at start-up */
 
 
 /* ===================== TIME ===================== */
@@ -47,21 +45,6 @@ time_t startSeconds;
 int toMinutes(int hour, int minute)
 {
     return hour * 60 + minute;
-}
-
-void showTime(int t)
-{
-    printf("%02d:%02d", t / 60, t % 60);
-}
-
-int getNow()
-{
-    if (useComputerClock == 1) {
-        time_t raw = time(NULL);
-        struct tm *t = localtime(&raw);
-        return t->tm_hour * 60 + t->tm_min;
-    }
-    return typedTime + (int)(time(NULL) - startSeconds) / 60;
 }
 
 /* T3: visit length depends on the urgency */
@@ -74,12 +57,12 @@ int durationFor(int urgency)
 
 int onDuty(int d)
 {
-    return getNow() >= doctors[d].startTime && getNow() < doctors[d].endTime;
+    return now >= doctors[d].startTime && now < doctors[d].endTime;
 }
 
 int isDoctorFree(int d)
 {
-    return doctors[d].busyUntil <= getNow();
+    return doctors[d].busyUntil <= now;
 }
 
 
@@ -129,7 +112,7 @@ int nextBooking(int d, int except)
 {
     int i, p, best = doctors[d].endTime;
     for (i = 0; i < apptCount; i++) {
-        if (appts[i].active == 1 && appts[i].doctorId == doctors[d].id && appts[i].endTime > getNow()) {
+        if (appts[i].active == 1 && appts[i].doctorId == doctors[d].id && appts[i].endTime > now) {
             p = findPatient(appts[i].patientId);
             if (p != -1 && p != except && (patients[p].status == 4 || patients[p].status == 0))
                 if (appts[i].startTime < best)
@@ -336,18 +319,13 @@ void readText(char prompt[], char out[], int size)
     }
 }
 
-/* the time: typed (for testing) or the computer clock */
+/* the clinic time, typed in (for testing) */
 void setClock()
 {
     int hour, minute;
-    hour = readInt("Current hour (0-23, or -1 to use the computer clock): ", -1, 23);
-    if (hour == -1) {
-        useComputerClock = 1;
-    } else {
-        minute = readInt("Current minute (0-59): ", 0, 59);
-        typedTime = toMinutes(hour, minute);
-        startSeconds = time(NULL);
-    }
+    hour = readInt("Current hour (0-23): ", 0, 23);
+    minute = readInt("Current minute (0-59): ", 0, 59);
+    now = toMinutes(hour, minute);
 }
 
 
@@ -409,7 +387,7 @@ void registerWalkIn()
     p = addPatient(name, age, phone, reason, urgency, 0);
     if (p == -1)
         return;
-    patients[p].arrivalTime = getNow();
+    patients[p].arrivalTime = now;
     printf("[OK] Patient %d %s registered as %s (%d min visit), waiting.\n",
            patients[p].id, name, urgencyNames[urgency], patients[p].duration);
 }
@@ -433,7 +411,7 @@ void changeUrgency()
         oldLevel = patients[p].urgency;
         patients[p].urgency = newLevel;
         patients[p].duration = durationFor(newLevel);     /* T3 */
-        patients[p].arrivalTime = getNow();               /* back of the new line */
+        patients[p].arrivalTime = now;               /* back of the new line */
         printf("[OK] %s changed from %s to %s, visit is now %d min.\n",
                patients[p].name, urgencyNames[oldLevel], urgencyNames[newLevel], patients[p].duration);
     }
@@ -464,9 +442,8 @@ void bookAppointment()
         if (next == -1) {
             printf("[!] No free slot for %s today.\n", doctors[d].name);
         } else {
-            printf("[!] %s is not free then. Next free time: ", doctors[d].name);
-            showTime(next);
-            printf(" (book again with this time)\n");
+            printf("[!] %s is not free then. Next free time: %02d:%02d (book again with this time)\n",
+                   doctors[d].name, next / 60, next % 60);
         }
         return;
     }
@@ -487,11 +464,8 @@ void bookAppointment()
     appts[a].active = 1;
     apptCount++;
 
-    printf("[OK] Appointment %d: patient %d %s with %s, ", appts[a].apptId, patients[p].id, name, doctors[d].name);
-    showTime(start);
-    printf(" to ");
-    showTime(end);
-    printf(".\n");
+    printf("[OK] Appointment %d: patient %d %s with %s, %02d:%02d to %02d:%02d.\n", appts[a].apptId,
+           patients[p].id, name, doctors[d].name, start / 60, start % 60, end / 60, end % 60);
 }
 
 /* appointment a is missed: the slot is free again */
@@ -514,13 +488,13 @@ void checkIn()
         return;
     }
     p = findPatient(id);
-    if (getNow() > appts[a].startTime + 15) {             /* more than 15 minutes late */
+    if (now > appts[a].startTime + 15) {             /* more than 15 minutes late */
         setMissed(a);
         printf("[!] %s is more than 15 min late, marked missed. The slot is free again.\n", patients[p].name);
         return;
     }
     patients[p].status = 0;
-    patients[p].arrivalTime = getNow();
+    patients[p].arrivalTime = now;
     printf("[OK] %s checked in for appointment %d, waiting.\n", patients[p].name, appts[a].apptId);
 }
 
@@ -548,11 +522,10 @@ void startVisit(int d, int p)
 {
     patients[p].status = 1;
     doctors[d].currentPatient = patients[p].id;
-    doctors[d].busyUntil = getNow() + patients[p].duration;       /* T3 */
-    printf("[OK] Call %s (%s, %d min) to %s, until ", patients[p].name,
-           urgencyNames[patients[p].urgency], patients[p].duration, doctors[d].name);
-    showTime(doctors[d].busyUntil);
-    printf(".\n");
+    doctors[d].busyUntil = now + patients[p].duration;       /* T3 */
+    printf("[OK] Call %s (%s, %d min) to %s, until %02d:%02d.\n", patients[p].name,
+           urgencyNames[patients[p].urgency], patients[p].duration, doctors[d].name,
+           doctors[d].busyUntil / 60, doctors[d].busyUntil % 60);
     /* only an emergency can get here and still pass a booking */
     if (doctors[d].busyUntil > nextBooking(d, p))
         printf("[!] Warning: this visit runs past %s's next booking.\n", doctors[d].name);
@@ -577,9 +550,7 @@ int callNextPatient(int d)
         return -1;
     }
     if (isDoctorFree(d) == 0) {
-        printf("[!] %s is busy until ", doctors[d].name);
-        showTime(doctors[d].busyUntil);
-        printf(".\n");
+        printf("[!] %s is busy until %02d:%02d.\n", doctors[d].name, doctors[d].busyUntil / 60, doctors[d].busyUntil % 60);
         return -1;
     }
     closeVisit(d);
@@ -589,14 +560,12 @@ int callNextPatient(int d)
         if (p == -1)
             continue;
         /* an emergency is called even past a booking; the others must end before the next booking */
-        if (level == 1 || getNow() + patients[p].duration <= nextBooking(d, p)) {
+        if (level == 1 || now + patients[p].duration <= nextBooking(d, p)) {
             startVisit(d, p);
             return p;
         }
-        printf("[!] %s (%d min) does not fit before %s's next booking at ",
-               patients[p].name, patients[p].duration, doctors[d].name);
-        showTime(nextBooking(d, p));
-        printf(".\n");
+        printf("[!] %s (%d min) does not fit before %s's next booking at %02d:%02d.\n", patients[p].name,
+               patients[p].duration, doctors[d].name, nextBooking(d, p) / 60, nextBooking(d, p) % 60);
     }
     printf("[!] No patient can be called for %s now.\n", doctors[d].name);
     return -1;
@@ -623,7 +592,7 @@ void severeEmergency()
     p = addPatient(name, age, phone, reason, 1, 0);       /* registered as emergency, 45 min */
     if (p == -1)
         return;
-    patients[p].arrivalTime = getNow();
+    patients[p].arrivalTime = now;
 
     for (d = 0; d < doctorCount; d++) {                   /* 1. a free doctor: call him, nobody is cut */
         if (onDuty(d) == 1 && isDoctorFree(d) == 1) {
@@ -663,9 +632,7 @@ void extendVisit()
     }
     doctors[d].busyUntil = doctors[d].busyUntil + extra;
     patients[p].duration = patients[p].duration + extra;
-    printf("[OK] %s is now busy until ", doctors[d].name);
-    showTime(doctors[d].busyUntil);
-    printf(".\n");
+    printf("[OK] %s is now busy until %02d:%02d.\n", doctors[d].name, doctors[d].busyUntil / 60, doctors[d].busyUntil % 60);
     if (doctors[d].busyUntil > nextBooking(d, p))
         printf("[!] Warning: this passes the next booking at %s's desk.\n", doctors[d].name);
 }
@@ -679,9 +646,7 @@ void showQueues()
     int level, n, p;
     char titles[4][12] = {"", "EMERGENCY", "URGENT", "ROUTINE"};
 
-    printf("\n=== WAITING QUEUES (now ");
-    showTime(getNow());
-    printf(") ===\n");
+    printf("\n=== WAITING QUEUES (now %02d:%02d) ===\n", now / 60, now % 60);
     for (level = 1; level <= 3; level++) {
         n = 0;
         for (p = nextWaiting(level, -1); p != -1; p = nextWaiting(level, p))
@@ -690,9 +655,8 @@ void showQueues()
         n = 0;
         for (p = nextWaiting(level, -1); p != -1; p = nextWaiting(level, p)) {
             n++;
-            printf("   %d. id %d %s, arrived ", n, patients[p].id, patients[p].name);
-            showTime(patients[p].arrivalTime);
-            printf(", %d min visit\n", patients[p].duration);
+            printf("   %d. id %d %s, arrived %02d:%02d, %d min visit\n", n, patients[p].id, patients[p].name,
+                   patients[p].arrivalTime / 60, patients[p].arrivalTime % 60, patients[p].duration);
         }
     }
     printf("=== END ===\n");
@@ -726,9 +690,7 @@ void dailyReport()
 
 void showMenu()
 {
-    printf("\n=== CLINIC MENU === (time ");
-    showTime(getNow());
-    printf(")\n");
+    printf("\n=== CLINIC MENU === (time %02d:%02d)\n", now / 60, now % 60);
     printf(" 1 Register walk-in\n 2 Book appointment\n 3 Check in\n 4 Call next patient\n");
     printf(" 5 SEVERE EMERGENCY\n 6 Extend visit\n 7 Mark missed\n 8 Change urgency\n");
     printf(" 9 Show queues\n10 Daily report\n 0 Save and exit\n");

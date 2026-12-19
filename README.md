@@ -31,7 +31,7 @@ Open http://localhost:3000. Use the **test clock** at the top to set the clinic 
 ```bash
 mkdir -p backend/data && cp backend/starter/*.txt backend/data/ && cd backend/data && ../clinic
 ```
-Type the hour and minute (or -1 for the computer clock), then use the menu.
+Type the hour and minute, then use the menu.
 
 ## Files
 

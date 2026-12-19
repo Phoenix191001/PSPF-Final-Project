@@ -3,20 +3,19 @@
 **P01 Hospital Appointment & Emergency Queue Manager · Twist T3**
 Saad Azfar (027) · Syed Mohsin Raza (023)
 
-All the logic is in **one file: `backend/clinic.c`** (about 765 lines, with comments and blank lines; the longest function is 52 lines). The web page only types answers into its menu.
+All the logic is in **one file: `backend/clinic.c`** (about 727 lines, with comments and blank lines; the longest function is 52 lines). The web page only types answers into its menu.
 
 ---
 
-## 1. The 4 `#include` lines (what to say if asked)
+## 1. The 3 `#include` lines (what to say if asked)
 
-`#include` copies a ready-made toolbox into our program. We use four:
+`#include` copies a ready-made toolbox into our program. We use three:
 
 | Line | Gives us | Where we use it |
 |---|---|---|
 | `<stdio.h>` | `printf`, `fopen`, `fgets`, `fprintf`, `fclose`, `sscanf` | screen output, reading and writing the 3 files |
 | `<stdlib.h>` | `atoi` (text "45" to number 45), `exit` | `readInt`, `readLine` |
 | `<string.h>` | `strcpy` (copy text into a char array) | `addPatient`, `readText` |
-| `<time.h>` | `time`, `localtime` (the computer clock) | `getNow` only |
 
 **No `#define` at all.** The sizes and codes are written as plain numbers, and the comment block at the top of the file lists what each number means:
 
@@ -54,7 +53,6 @@ struct Patient patients[100];   int patientCount = 0;
 
 ```c
 int toMinutes(int hour, int minute) { return hour * 60 + minute; }   /* 9:30 -> 570 */
-void showTime(int t) { printf("%02d:%02d", t / 60, t % 60); }        /* 570 -> 09:30 */
 
 int durationFor(int urgency)
 {
@@ -64,7 +62,7 @@ int durationFor(int urgency)
 }
 ```
 **T3 lives in `durationFor`.** To change visit lengths, change only these numbers.
-`getNow()` gives the current minutes: the computer clock, or the typed time plus the minutes passed since start-up.
+The clinic time is the global `now` (minutes since midnight). `setClock` asks for the hour and minute once at start-up (the web page sends them for you). Times are printed with `%02d:%02d` (`now / 60` = hour, `now % 60` = minute).
 
 ---
 
@@ -108,7 +106,7 @@ int nextWaiting(int urgency, int prev)
 ```
 - **Next patient** = `nextWaiting(1, -1)` (emergency), else level 2, else level 3. Same level: earliest `arrivalTime` wins (first come, first served).
 - **Show the whole line:** `p = nextWaiting(level, -1)`, then `p = nextWaiting(level, p)` again and again until `-1`.
-- **Joining the line** is only setting `status = 0` and `arrivalTime = getNow()`.
+- **Joining the line** is only setting `status = 0` and `arrivalTime = now`.
 - **Front of the line** (cut visit, severe emergency): `moveToFront(p)` gives `p` an arrival time one minute before the first one.
 - **Nothing to rebuild at start-up:** the files already hold status and arrival time.
 
@@ -204,6 +202,7 @@ After changing the C file, compile again: `gcc backend/clinic.c -o backend/clini
 ## 13. Changes from the A3 design (say this honestly)
 
 - **No queue structure.** A3 slide 6 had three circular queues. We replaced them with the plain `patients` array: `nextWaiting` finds the next patient (lowest urgency number, then earliest arrival). **Why:** we had not learned queues; the result is the same order (most serious first, first come first served inside a level), with less code and no second copy of the data. **Rejected alternative:** three circular queues (needs enqueue, dequeue, rebuild after restart). **Cost:** finding the next patient loops over all patients (at most 100), which is fast enough here.
+- **Typed clock only.** The program no longer reads the computer clock (no `<time.h>`). The time is typed at start-up (on the web page the test clock or the "Real" button sends it). **Why:** less code and one fewer header to explain. **Cost:** the time does not move by itself in the console.
 - **C instead of C++:** `fopen/fgets/fprintf/sscanf` instead of `ifstream/ofstream/getline`; `printf` instead of `cout`.
 - **Small helpers added:** `onDuty`, `nextBooking`, `closeVisit`, `startVisit`, `setMissed`, `findBooking`, `nextWaiting`, `moveToFront`.
 - **`sscanf`** reads each file line, so there is no hand-written comma splitter.
