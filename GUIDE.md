@@ -89,16 +89,29 @@ int canFit(int d, int start, int end)
 
 ---
 
-## 6. Circular queue
+## 6. The queue in 5 minutes (it is only an array and 3 numbers)
+
+A queue is a waiting line: **first in, first out**. We build it from things you know: an array and 3 ints.
 
 ```c
-enqueue:      items[rear] = p;   rear  = (rear + 1) % 50;      count++;
-dequeue:      p = items[front];  front = (front + 1) % 50;     count--;     /* -1 if empty */
-enqueueFront: front = (front + 49) % 50;  items[front] = p;    count++;
-peek:         items[front] without removing (-1 if empty)
+struct Queue { int items[50];   /* the array: who is waiting (patient positions) */
+               int front;       /* index of the FIRST person in line             */
+               int rear;        /* index of the next EMPTY place at the back     */
+               int count; };    /* how many are waiting                          */
 ```
-- `% 50` sends the index back to 0 after 49. That is what "circular" means.
-- `removeFromQueue(level, p)`: take everyone out once, put back everyone except `p`.
+- **Join the back (`enqueue`):** write at `rear`, then move `rear` one step: `items[rear] = p; rear = (rear + 1) % 50; count++;`
+- **Leave the front (`dequeue`):** read at `front`, then move `front` one step: `p = items[front]; front = (front + 1) % 50; count--;`
+- **`% 50` = "circular":** after place 49 the next place is 0 again, so the array never runs out while few people wait.
+- **`peek`:** look at `items[front]` without moving anything. Empty queue gives `-1`.
+
+**Trace** (front 0, rear 0, count 0): Ali joins (`items[0]=Ali`, rear 1), Sara joins (`items[1]=Sara`, rear 2). Next call: dequeue gives Ali (front 1, count 1). Sara is now first.
+
+**Why 3 queues:** each level has its own line, so "most serious first" is just: look at emergency, then urgent, then routine. Inside a line the order is first come, first served.
+
+```c
+enqueueFront: front = (front + 49) % 50;  items[front] = p;  count++;   /* join at the FRONT */
+```
+- `removeFromQueue(level, p)`: take everyone out once with `dequeue`, put back everyone except `p` with `enqueue` (used by change urgency).
 - `enqueueFront` also sets the arrival time one minute before the first patient, so after a restart the patient is still first.
 
 **`rebuildQueues`** (start-up): empty the queues, collect the positions of waiting patients, insertion-sort them by `arrivalTime`, `enqueue` each into `queues[urgency - 1]`.
