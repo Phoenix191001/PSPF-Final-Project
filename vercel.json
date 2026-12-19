@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run build",
+  "buildCommand": "mkdir -p backend/bin && (gcc -O2 -std=c99 backend/clinic.c -o backend/bin/clinic-linux && echo 'compiled clinic.c') || echo 'gcc not available, using the prebuilt backend/bin/clinic-linux'; npm run build",
   "outputDirectory": "dist",
   "functions": {
     "api/clinic.js": { "includeFiles": "backend/**" }
