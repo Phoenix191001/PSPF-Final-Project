@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 // ---------- small helpers ----------
 const URG = {
@@ -80,6 +80,31 @@ export default function App() {
 
   useEffect(() => {
     run("state", {}, true);
+  }, []);
+
+  // Live view: every 2 seconds read the 3 txt files again (no C program started).
+  // If one changed (console, text editor, another browser), the page updates by itself.
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  const lastFiles = useRef("");
+  useEffect(() => {
+    const id = setInterval(async () => {
+      if (busyRef.current || document.hidden) return;
+      try {
+        const res = await fetch("/api/clinic", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "watch" }),
+        });
+        const json = await res.json();
+        const key = JSON.stringify(json.data && json.data.files);
+        if (json.data && key !== lastFiles.current && !busyRef.current) {
+          lastFiles.current = key;
+          setData(json.data);
+        }
+      } catch (e) {}
+    }, 2000);
+    return () => clearInterval(id);
   }, []);
 
   const tabs = [
@@ -649,7 +674,7 @@ const HEADERS = {
 function DataFiles({ data, run }) {
   return (
     <div className="card">
-      <h2>Data files <span className="hint">saved by the C program after every action</span></h2>
+      <h2>Data files <span className="hint">saved by the C program after every action; the page re-reads them every 2 seconds (live)</span></h2>
       <p className="muted">
         Times are minutes since midnight (9:30 = 570). Urgency 1 emergency, 2 urgent, 3 routine. Status 0 waiting, 1 in
         visit, 2 seen, 3 missed, 4 booked.
