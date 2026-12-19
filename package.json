@@ -1,0 +1,18 @@
+{
+  "name": "clinic-queue-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "P01 Hospital Appointment & Emergency Queue Manager - C back end, React front end",
+  "scripts": {
+    "build:c": "gcc backend/clinic.c -o backend/clinic",
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server.js"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.4.6"
+  }
+}

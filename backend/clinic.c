@@ -839,6 +839,10 @@ void startVisit(int d, int p)
            patients[p].name, urgencyNames[patients[p].urgency], patients[p].duration, doctors[d].name);
     showTime(doctors[d].busyUntil);
     printf(".\n");
+
+    /* only an emergency can get here and still pass a booking (D8): warn */
+    if (doctors[d].busyUntil > nextBooking(d, p))
+        printf("[!] Warning: this visit runs past %s's next booking.\n", doctors[d].name);
 }
 
 /* a checked-in patient whose booking with doctor d has already started (-1 if none) */
@@ -876,12 +880,10 @@ int callNextPatient(int d)
     /* 3. close the last visit */
     closeVisit(d);
 
-    /* 4a. emergency first (may run into a booking: warn, D8) */
+    /* 4a. emergency first (may run into a booking: startVisit warns, D8) */
     p = peek(0);
     if (p != -1) {
         dequeue(0);
-        if (now + patients[p].duration > nextBooking(d, p))
-            printf("[!] Warning: this emergency visit runs past %s's next booking.\n", doctors[d].name);
         startVisit(d, p);
         return p;
     }
