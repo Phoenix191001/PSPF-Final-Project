@@ -1,0 +1,6 @@
+node_modules/
+dist/
+backend/clinic
+backend/clinic.exe
+backend/data/
+.vercel
