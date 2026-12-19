@@ -3,7 +3,7 @@
 **P01 Hospital Appointment & Emergency Queue Manager · Twist T3**
 Saad Azfar (027) · Syed Mohsin Raza (023)
 
-All the logic is in **one file: `backend/clinic.c`** (about 850 lines, with the comment block and one function per job). The web page only types answers into its menu.
+All the logic is in **one file: `backend/clinic.c`** (about 765 lines, with comments and blank lines; the longest function is 52 lines). The web page only types answers into its menu.
 
 ---
 
@@ -20,7 +20,7 @@ All the logic is in **one file: `backend/clinic.c`** (about 850 lines, with the 
 
 **No `#define` at all.** The sizes and codes are written as plain numbers, and the comment block at the top of the file lists what each number means:
 
-- sizes: 100 patients, 5 doctors, 100 appointments, 50 per queue
+- sizes: 100 patients, 5 doctors, 100 appointments
 - urgency: 1 emergency, 2 urgent, 3 routine (visit length 45 / 30 / 15)
 - status: 0 waiting, 1 in visit, 2 seen, 3 missed, 4 booked
 
@@ -29,9 +29,8 @@ All the logic is in **one file: `backend/clinic.c`** (about 850 lines, with the 
 ## 2. The big picture (say this first)
 
 1. `loadData` reads the 3 text files into arrays.
-2. `rebuildQueues` makes the 3 queues from the waiting patients.
-3. `setClock` asks for the time.
-4. Loop: `showMenu`, do the chosen action, `saveData` after every action.
+2. `setClock` asks for the time.
+3. Loop: `showMenu`, do the chosen action, `saveData` after every action.
 
 Click **"Show C program output"** on the web page to show what was typed into the menu and what C printed.
 
@@ -44,11 +43,10 @@ struct Patient { int id, age, urgency, status;
                  char name[30], phone[15], reason[40];
                  int arrivalTime, duration; };
 struct Patient patients[100];   int patientCount = 0;
-struct Queue queues[3];         /* [0] emergency, [1] urgent, [2] routine */
 ```
 - Same design as the A3 slides; `duration` carries the twist (T3).
-- The queue of a patient is `queues[urgency - 1]`, so no pointers are needed.
-- **Queues hold positions** (index in `patients[]`), not copies: one source of truth.
+- **The waiting line is not a separate structure.** It is every patient in `patients[]` with `status == 0`.
+- One array, one source of truth: changing a patient's status changes the line.
 
 ---
 
@@ -89,32 +87,32 @@ int canFit(int d, int start, int end)
 
 ---
 
-## 6. The queue in 5 minutes (it is only an array and 3 numbers)
+## 6. The waiting line (only the `patients` array)
 
-A queue is a waiting line: **first in, first out**. We build it from things you know: an array and 3 ints.
-
-```c
-struct Queue { int items[50];   /* the array: who is waiting (patient positions) */
-               int front;       /* index of the FIRST person in line             */
-               int rear;        /* index of the next EMPTY place at the back     */
-               int count; };    /* how many are waiting                          */
-```
-- **Join the back (`enqueue`):** write at `rear`, then move `rear` one step: `items[rear] = p; rear = (rear + 1) % 50; count++;`
-- **Leave the front (`dequeue`):** read at `front`, then move `front` one step: `p = items[front]; front = (front + 1) % 50; count--;`
-- **`% 50` = "circular":** after place 49 the next place is 0 again, so the array never runs out while few people wait.
-- **`peek`:** look at `items[front]` without moving anything. Empty queue gives `-1`.
-
-**Trace** (front 0, rear 0, count 0): Ali joins (`items[0]=Ali`, rear 1), Sara joins (`items[1]=Sara`, rear 2). Next call: dequeue gives Ali (front 1, count 1). Sara is now first.
-
-**Why 3 queues:** each level has its own line, so "most serious first" is just: look at emergency, then urgent, then routine. Inside a line the order is first come, first served.
+There is no queue code. The "line" is every patient with `status == 0`. Who is next is found with a loop:
 
 ```c
-enqueueFront: front = (front + 49) % 50;  items[front] = p;  count++;   /* join at the FRONT */
-```
-- `removeFromQueue(level, p)`: take everyone out once with `dequeue`, put back everyone except `p` with `enqueue` (used by change urgency).
-- `enqueueFront` also sets the arrival time one minute before the first patient, so after a restart the patient is still first.
+/* does patient a come before patient b? earlier arrival first; same arrival: earlier position */
+int before(int a, int b) { ... }
 
-**`rebuildQueues`** (start-up): empty the queues, collect the positions of waiting patients, insertion-sort them by `arrivalTime`, `enqueue` each into `queues[urgency - 1]`.
+/* the next waiting patient of this urgency AFTER patient prev (prev = -1: the first one) */
+int nextWaiting(int urgency, int prev)
+{
+    for (i = 0; i < patientCount; i++) {
+        if (patients[i].status != 0 || patients[i].urgency != urgency || i == prev) continue;
+        if (prev != -1 && before(i, prev)) continue;          /* skip those already passed */
+        if (best == -1 || before(i, best)) best = i;          /* keep the earliest */
+    }
+    return best;
+}
+```
+- **Next patient** = `nextWaiting(1, -1)` (emergency), else level 2, else level 3. Same level: earliest `arrivalTime` wins (first come, first served).
+- **Show the whole line:** `p = nextWaiting(level, -1)`, then `p = nextWaiting(level, p)` again and again until `-1`.
+- **Joining the line** is only setting `status = 0` and `arrivalTime = getNow()`.
+- **Front of the line** (cut visit, severe emergency): `moveToFront(p)` gives `p` an arrival time one minute before the first one.
+- **Nothing to rebuild at start-up:** the files already hold status and arrival time.
+
+**Trace:** Ali (routine, 09:00) and Sara (routine, 09:05) wait. `nextWaiting(3, -1)` checks both and keeps the earlier arrival: Ali. After Ali is called (status 1), the same call gives Sara.
 
 ---
 
@@ -150,18 +148,18 @@ if (n == 9 ...) patientCount++;
 
 | Menu | Function | What it does |
 |---|---|---|
-| 1 | `registerWalkIn` | `addPatient` (status 0), arrival = now, `enqueue` |
+| 1 | `registerWalkIn` | `addPatient` (status 0), arrival = now |
 | 2 | `bookAppointment` | `canFit`? book (status 4) : print `findNextFree` time |
-| 3 | `checkIn` | more than 15 min late: `setMissed`; else status 0, arrival = now, `enqueue` |
+| 3 | `checkIn` | more than 15 min late: `setMissed`; else status 0, arrival = now |
 | 4 | `callNextMenu` | asks doctor id, calls `callNextPatient` (section 10) |
 | 5 | `severeEmergency` | see section 11 |
 | 6 | `extendVisit` | `busyUntil += extra`; warns if it passes the next booking |
 | 7 | `markMissed` | booking inactive, patient status 3: slot free |
-| 8 | `changeUrgency` | waiting only: leave old queue, new urgency and duration, back of new queue |
-| 9 | `showQueues` | prints each queue from `front`: `(front + i) % 50` |
+| 8 | `changeUrgency` | waiting only: new urgency and duration, arrival = now (back of the new line) |
+| 9 | `showQueues` | for each urgency: `nextWaiting(level, -1)`, then `nextWaiting(level, p)` until `-1` |
 | 10 | `dailyReport` | counts by urgency and status, visit minutes, missed |
 
-`addPatient` sets id = highest id + 1 and `duration = durationFor(urgency)`. It does **not** enqueue; the caller decides.
+`addPatient` sets id = highest id + 1 and `duration = durationFor(urgency)`. It does not set arrival time or status 0 for a booking; the caller decides.
 
 ---
 
@@ -171,9 +169,10 @@ if (n == 9 ...) patientCount++;
 1. onDuty(d)?          no -> "not on duty", return -1
 2. isDoctorFree(d)?    no -> "busy until ..", return -1
 3. closeVisit(d)       the last patient becomes seen
-4. emergency queue not empty -> take him (may pass a booking: startVisit warns)
-5. urgent head, then routine head: only if  now + duration <= nextBooking(d, p)
-6. startVisit(d, p)    status 1, busyUntil = now + duration (T3)
+4. for level 1, 2, 3:  p = nextWaiting(level, -1)
+   emergency: take him (may pass a booking: startVisit warns)
+   urgent / routine: only if  now + duration <= nextBooking(d, p)
+5. startVisit(d, p)    status 1, busyUntil = now + duration (T3)
 ```
 `nextBooking(d, p)` is the start of the doctor's next booking that still matters (ignoring `p`'s own). With no booking it is the doctor's end time.
 
@@ -181,8 +180,8 @@ if (n == 9 ...) patientCount++;
 
 1. Register as emergency (45 min).
 2. A doctor on duty and free: call at once, nobody is cut.
-3. Else a doctor seeing a **routine** patient: that patient goes to the **front** of the routine queue, the emergency starts there.
-4. No routine visit anywhere: the patient goes to the **front** of the emergency queue, with a warning.
+3. Else a doctor seeing a **routine** patient: that patient is set to waiting and `moveToFront` puts him first in the routine line; the emergency starts there.
+4. No routine visit anywhere: `moveToFront` puts the patient first in the emergency line, with a warning.
 
 ---
 
@@ -204,10 +203,11 @@ After changing the C file, compile again: `gcc backend/clinic.c -o backend/clini
 
 ## 13. Changes from the A3 design (say this honestly)
 
-- **C instead of C++:** `fopen/fgets/fprintf/sscanf` instead of `ifstream/ofstream/getline`; `printf` instead of `cout`. Same structure and functions.
-- **`queues[3]`** instead of 3 separate variables, so functions use a level number.
-- **Small helpers added:** `onDuty`, `nextBooking`, `closeVisit`, `startVisit`, `setMissed`, `peek`.
+- **No queue structure.** A3 slide 6 had three circular queues. We replaced them with the plain `patients` array: `nextWaiting` finds the next patient (lowest urgency number, then earliest arrival). **Why:** we had not learned queues; the result is the same order (most serious first, first come first served inside a level), with less code and no second copy of the data. **Rejected alternative:** three circular queues (needs enqueue, dequeue, rebuild after restart). **Cost:** finding the next patient loops over all patients (at most 100), which is fast enough here.
+- **C instead of C++:** `fopen/fgets/fprintf/sscanf` instead of `ifstream/ofstream/getline`; `printf` instead of `cout`.
+- **Small helpers added:** `onDuty`, `nextBooking`, `closeVisit`, `startVisit`, `setMissed`, `findBooking`, `nextWaiting`, `moveToFront`.
 - **`sscanf`** reads each file line, so there is no hand-written comma splitter.
+- **Pass by reference:** `readPatientDetails` returns the age through a pointer (`int *age`).
 
 ## 14. Honest limits (slide 16)
 

@@ -5,12 +5,13 @@
    Times are minutes since midnight (9:30 = 570).
    urgency: 1 emergency (45 min), 2 urgent (30 min), 3 routine (15 min)
    status : 0 waiting, 1 in visit, 2 seen, 3 missed, 4 booked
-   Queues : queues[0] emergency, queues[1] urgent, queues[2] routine
-            (the queue of a patient is queues[urgency - 1])
-   Sizes  : 100 patients, 5 doctors, 100 appointments, 50 per queue
+   Waiting line: every patient with status 0. The next one to be called is the
+            lowest urgency number first (emergency, urgent, routine), and inside the
+            same urgency the earliest arrivalTime (first come, first served).
+   Sizes  : 100 patients, 5 doctors, 100 appointments
 */
 
-#include <stdio.h>    /* printf, fgets, fopen, fprintf, sscanf */
+#include <stdio.h>    /* printf, fopen, fgets, fprintf, sscanf */
 #include <stdlib.h>   /* atoi, exit */
 #include <string.h>   /* strcpy */
 #include <time.h>     /* time, localtime: the computer clock */
@@ -31,15 +32,9 @@ struct Appointment {
     int apptId, patientId, doctorId, startTime, endTime, active;
 };
 
-struct Queue {
-    int items[50];              /* positions in patients[], not copies */
-    int front, rear, count;
-};
-
 struct Patient patients[100];
 struct Doctor doctors[5];
 struct Appointment appts[100];
-struct Queue queues[3];
 int patientCount = 0, doctorCount = 0, apptCount = 0;
 
 char urgencyNames[4][12] = {"", "emergency", "urgent", "routine"};
@@ -108,13 +103,24 @@ int findDoctor(int id)
     return -1;
 }
 
-int findAppointmentOf(int patientId)
+/* the active booking of a patient who has not arrived yet (status 4), or -1 */
+int findBooking(int patientId)
 {
-    int i;
+    int i, p = findPatient(patientId);
+    if (p == -1 || patients[p].status != 4)
+        return -1;
     for (i = 0; i < apptCount; i++)
         if (appts[i].active == 1 && appts[i].patientId == patientId)
             return i;
     return -1;
+}
+
+/* prints a message and gives 1 when the doctor was not found */
+int noDoctor(int d)
+{
+    if (d == -1)
+        printf("[!] No doctor with that id.\n");
+    return d == -1;
 }
 
 /* start of doctor d's next booking that still matters (patient 'except' is ignored,
@@ -161,95 +167,37 @@ int findNextFree(int d, int from, int duration)
 }
 
 
-/* ===================== CIRCULAR QUEUES ===================== */
+/* ===================== WAITING LINE ===================== */
 
-int enqueue(int level, int p)
+/* does patient a come before patient b? earlier arrival first; same arrival: earlier position */
+int before(int a, int b)
 {
-    if (queues[level].count == 50) {
-        printf("[!] Queue is full, patient cannot join.\n");
-        return 0;
-    }
-    queues[level].items[queues[level].rear] = p;
-    queues[level].rear = (queues[level].rear + 1) % 50;
-    queues[level].count++;
-    return 1;
+    return patients[a].arrivalTime < patients[b].arrivalTime ||
+           (patients[a].arrivalTime == patients[b].arrivalTime && a < b);
 }
 
-/* join at the FRONT (a cut visit or a severe emergency) */
-int enqueueFront(int level, int p)
+/* the next waiting patient of this urgency AFTER patient 'prev' (prev = -1: the first one).
+   Returns -1 if there is nobody. */
+int nextWaiting(int urgency, int prev)
 {
-    int first;
-    if (queues[level].count == 50) {
-        printf("[!] Queue is full, patient cannot join.\n");
-        return 0;
+    int i, best = -1;
+    for (i = 0; i < patientCount; i++) {
+        if (patients[i].status != 0 || patients[i].urgency != urgency || i == prev)
+            continue;
+        if (prev != -1 && before(i, prev))
+            continue;
+        if (best == -1 || before(i, best))
+            best = i;
     }
-    /* queues are rebuilt by arrival time after a restart, so arrive just before the first one */
-    if (queues[level].count > 0) {
-        first = queues[level].items[queues[level].front];
-        if (patients[p].arrivalTime >= patients[first].arrivalTime)
-            patients[p].arrivalTime = patients[first].arrivalTime - 1;
-    }
-    queues[level].front = (queues[level].front + 49) % 50;
-    queues[level].items[queues[level].front] = p;
-    queues[level].count++;
-    return 1;
+    return best;
 }
 
-int dequeue(int level)
+/* put waiting patient p at the front of his urgency: arrive one minute before the first one */
+void moveToFront(int p)
 {
-    int p;
-    if (queues[level].count == 0)
-        return -1;
-    p = queues[level].items[queues[level].front];
-    queues[level].front = (queues[level].front + 1) % 50;
-    queues[level].count--;
-    return p;
-}
-
-/* who is first, without removing him (-1 if empty) */
-int peek(int level)
-{
-    if (queues[level].count == 0)
-        return -1;
-    return queues[level].items[queues[level].front];
-}
-
-/* take everybody out once and put back everybody except p */
-void removeFromQueue(int level, int p)
-{
-    int i, x, n = queues[level].count;
-    for (i = 0; i < n; i++) {
-        x = dequeue(level);
-        if (x != p)
-            enqueue(level, x);
-    }
-}
-
-/* make the 3 queues again from the waiting patients, sorted by arrival time */
-void rebuildQueues()
-{
-    int list[100], n = 0, i, j, key;
-
-    for (i = 0; i < 3; i++) {
-        queues[i].front = 0;
-        queues[i].rear = 0;
-        queues[i].count = 0;
-    }
-    for (i = 0; i < patientCount; i++)
-        if (patients[i].status == 0)
-            list[n++] = i;
-
-    for (i = 1; i < n; i++) {                 /* insertion sort by arrivalTime */
-        key = list[i];
-        j = i - 1;
-        while (j >= 0 && patients[list[j]].arrivalTime > patients[key].arrivalTime) {
-            list[j + 1] = list[j];
-            j--;
-        }
-        list[j + 1] = key;
-    }
-    for (i = 0; i < n; i++)
-        enqueue(patients[list[i]].urgency - 1, list[i]);
+    int first = nextWaiting(patients[p].urgency, -1);
+    if (first != -1 && first != p && before(p, first) == 0)
+        patients[p].arrivalTime = patients[first].arrivalTime - 1;
 }
 
 
@@ -261,52 +209,47 @@ void loadData()
 {
     FILE *f;
     char line[200];
-    int i, n;
+    int i;
 
     f = fopen("patients.txt", "r");
-    if (f == NULL) {
+    if (f == NULL)
         printf("[!] patients.txt not found, starting with no patients.\n");
-    } else {
-        while (patientCount < 100 && fgets(line, 200, f) != NULL) {
-            i = patientCount;
-            n = sscanf(line, "%d,%29[^,],%d,%14[^,],%39[^,],%d,%d,%d,%d",
-                       &patients[i].id, patients[i].name, &patients[i].age, patients[i].phone,
-                       patients[i].reason, &patients[i].urgency, &patients[i].arrivalTime,
-                       &patients[i].duration, &patients[i].status);
-            if (n == 9 && patients[i].urgency >= 1 && patients[i].urgency <= 3)
-                patientCount++;
-        }
-        fclose(f);
+    while (f != NULL && patientCount < 100 && fgets(line, 200, f) != NULL) {
+        i = patientCount;
+        if (sscanf(line, "%d,%29[^,],%d,%14[^,],%39[^,],%d,%d,%d,%d",
+                   &patients[i].id, patients[i].name, &patients[i].age, patients[i].phone,
+                   patients[i].reason, &patients[i].urgency, &patients[i].arrivalTime,
+                   &patients[i].duration, &patients[i].status) == 9
+            && patients[i].urgency >= 1 && patients[i].urgency <= 3)
+            patientCount++;
     }
+    if (f != NULL)
+        fclose(f);
 
     f = fopen("doctors.txt", "r");
-    if (f == NULL) {
+    if (f == NULL)
         printf("[!] doctors.txt not found, starting with no doctors.\n");
-    } else {
-        while (doctorCount < 5 && fgets(line, 200, f) != NULL) {
-            i = doctorCount;
-            n = sscanf(line, "%d,%29[^,],%19[^,],%d,%d,%d,%d",
-                       &doctors[i].id, doctors[i].name, doctors[i].speciality, &doctors[i].startTime,
-                       &doctors[i].endTime, &doctors[i].busyUntil, &doctors[i].currentPatient);
-            if (n == 7)
-                doctorCount++;
-        }
-        fclose(f);
+    while (f != NULL && doctorCount < 5 && fgets(line, 200, f) != NULL) {
+        i = doctorCount;
+        if (sscanf(line, "%d,%29[^,],%19[^,],%d,%d,%d,%d",
+                   &doctors[i].id, doctors[i].name, doctors[i].speciality, &doctors[i].startTime,
+                   &doctors[i].endTime, &doctors[i].busyUntil, &doctors[i].currentPatient) == 7)
+            doctorCount++;
     }
+    if (f != NULL)
+        fclose(f);
 
     f = fopen("appointments.txt", "r");
-    if (f == NULL) {
+    if (f == NULL)
         printf("[!] appointments.txt not found, starting with no appointments.\n");
-    } else {
-        while (apptCount < 100 && fgets(line, 200, f) != NULL) {
-            i = apptCount;
-            n = sscanf(line, "%d,%d,%d,%d,%d,%d", &appts[i].apptId, &appts[i].patientId,
-                       &appts[i].doctorId, &appts[i].startTime, &appts[i].endTime, &appts[i].active);
-            if (n == 6)
-                apptCount++;
-        }
-        fclose(f);
+    while (f != NULL && apptCount < 100 && fgets(line, 200, f) != NULL) {
+        i = apptCount;
+        if (sscanf(line, "%d,%d,%d,%d,%d,%d", &appts[i].apptId, &appts[i].patientId,
+                   &appts[i].doctorId, &appts[i].startTime, &appts[i].endTime, &appts[i].active) == 6)
+            apptCount++;
     }
+    if (f != NULL)
+        fclose(f);
 }
 
 /* a text line cannot be changed in place, so every file is written again */
@@ -316,27 +259,26 @@ void saveData()
     int i;
 
     f = fopen("patients.txt", "w");
-    if (f != NULL) {
-        for (i = 0; i < patientCount; i++)
-            fprintf(f, "%d,%s,%d,%s,%s,%d,%d,%d,%d\n", patients[i].id, patients[i].name, patients[i].age,
-                    patients[i].phone, patients[i].reason, patients[i].urgency, patients[i].arrivalTime,
-                    patients[i].duration, patients[i].status);
+    for (i = 0; f != NULL && i < patientCount; i++)
+        fprintf(f, "%d,%s,%d,%s,%s,%d,%d,%d,%d\n", patients[i].id, patients[i].name, patients[i].age,
+                patients[i].phone, patients[i].reason, patients[i].urgency, patients[i].arrivalTime,
+                patients[i].duration, patients[i].status);
+    if (f != NULL)
         fclose(f);
-    }
+
     f = fopen("doctors.txt", "w");
-    if (f != NULL) {
-        for (i = 0; i < doctorCount; i++)
-            fprintf(f, "%d,%s,%s,%d,%d,%d,%d\n", doctors[i].id, doctors[i].name, doctors[i].speciality,
-                    doctors[i].startTime, doctors[i].endTime, doctors[i].busyUntil, doctors[i].currentPatient);
+    for (i = 0; f != NULL && i < doctorCount; i++)
+        fprintf(f, "%d,%s,%s,%d,%d,%d,%d\n", doctors[i].id, doctors[i].name, doctors[i].speciality,
+                doctors[i].startTime, doctors[i].endTime, doctors[i].busyUntil, doctors[i].currentPatient);
+    if (f != NULL)
         fclose(f);
-    }
+
     f = fopen("appointments.txt", "w");
-    if (f != NULL) {
-        for (i = 0; i < apptCount; i++)
-            fprintf(f, "%d,%d,%d,%d,%d,%d\n", appts[i].apptId, appts[i].patientId, appts[i].doctorId,
-                    appts[i].startTime, appts[i].endTime, appts[i].active);
+    for (i = 0; f != NULL && i < apptCount; i++)
+        fprintf(f, "%d,%d,%d,%d,%d,%d\n", appts[i].apptId, appts[i].patientId, appts[i].doctorId,
+                appts[i].startTime, appts[i].endTime, appts[i].active);
+    if (f != NULL)
         fclose(f);
-    }
 }
 
 
@@ -359,7 +301,7 @@ void readLine(char buffer[])
 int readInt(char prompt[], int min, int max)
 {
     char buffer[100];
-    int i, ok, value;
+    int i, ok;
     while (1) {
         printf("%s", prompt);
         readLine(buffer);
@@ -367,11 +309,8 @@ int readInt(char prompt[], int min, int max)
         for (i = 0; buffer[i] != '\0'; i++)
             if ((buffer[i] < '0' || buffer[i] > '9') && !(i == 0 && buffer[i] == '-'))
                 ok = 0;
-        if (ok == 1) {
-            value = atoi(buffer);
-            if (value >= min && value <= max)
-                return value;
-        }
+        if (ok == 1 && atoi(buffer) >= min && atoi(buffer) <= max)
+            return atoi(buffer);
         printf("[!] Please type a number from %d to %d.\n", min, max);
     }
 }
@@ -414,7 +353,7 @@ void setClock()
 
 /* ===================== PATIENTS ===================== */
 
-/* new id = highest id + 1 */
+/* new id = highest id + 1 (isAppointment 0: patients, 1: appointments) */
 int newId(int isAppointment)
 {
     int i, maxId = 0;
@@ -427,7 +366,17 @@ int newId(int isAppointment)
     return maxId + 1;
 }
 
-/* put a new patient in the array and return his position (-1 if full). No queue here. */
+/* the questions every new patient is asked; the age comes back through the pointer
+   (pass by reference), name, phone and reason come back in their arrays */
+void readPatientDetails(char name[], int *age, char phone[], char reason[])
+{
+    readText("Name: ", name, 30);
+    *age = readInt("Age (0-120): ", 0, 120);
+    readText("Phone: ", phone, 15);
+    readText("Reason for visit: ", reason, 40);
+}
+
+/* put a new patient in the array and return his position (-1 if full) */
 int addPatient(char name[], int age, char phone[], char reason[], int urgency, int status)
 {
     int p = patientCount;
@@ -448,17 +397,6 @@ int addPatient(char name[], int age, char phone[], char reason[], int urgency, i
     return p;
 }
 
-/* the questions every new patient is asked; returns the age (the arrays come back filled) */
-int readPatientDetails(char name[], char phone[], char reason[])
-{
-    int age;
-    readText("Name: ", name, 30);
-    age = readInt("Age (0-120): ", 0, 120);
-    readText("Phone: ", phone, 15);
-    readText("Reason for visit: ", reason, 40);
-    return age;
-}
-
 /* MENU 1 */
 void registerWalkIn()
 {
@@ -466,17 +404,12 @@ void registerWalkIn()
     int age, urgency, p;
 
     printf("\n--- Register walk-in ---\n");
-    age = readPatientDetails(name, phone, reason);
+    readPatientDetails(name, &age, phone, reason);
     urgency = readInt("Urgency (1 emergency, 2 urgent, 3 routine): ", 1, 3);
-    if (queues[urgency - 1].count == 50) {
-        printf("[!] The %s queue is full.\n", urgencyNames[urgency]);
-        return;
-    }
     p = addPatient(name, age, phone, reason, urgency, 0);
     if (p == -1)
         return;
     patients[p].arrivalTime = getNow();
-    enqueue(urgency - 1, p);
     printf("[OK] Patient %d %s registered as %s (%d min visit), waiting.\n",
            patients[p].id, name, urgencyNames[urgency], patients[p].duration);
 }
@@ -490,30 +423,20 @@ void changeUrgency()
     id = readInt("Patient id: ", 1, 9999);
     newLevel = readInt("New urgency (1 emergency, 2 urgent, 3 routine): ", 1, 3);
     p = findPatient(id);
-    if (p == -1) {
+    if (p == -1)
         printf("[!] No patient with id %d.\n", id);
-        return;
-    }
-    if (patients[p].status != 0) {
+    else if (patients[p].status != 0)
         printf("[!] Only a waiting patient can change urgency.\n");
-        return;
-    }
-    oldLevel = patients[p].urgency;
-    if (oldLevel == newLevel) {
+    else if (patients[p].urgency == newLevel)
         printf("[!] %s is already %s.\n", patients[p].name, urgencyNames[newLevel]);
-        return;
+    else {
+        oldLevel = patients[p].urgency;
+        patients[p].urgency = newLevel;
+        patients[p].duration = durationFor(newLevel);     /* T3 */
+        patients[p].arrivalTime = getNow();               /* back of the new line */
+        printf("[OK] %s changed from %s to %s, visit is now %d min.\n",
+               patients[p].name, urgencyNames[oldLevel], urgencyNames[newLevel], patients[p].duration);
     }
-    if (queues[newLevel - 1].count == 50) {
-        printf("[!] The %s queue is full.\n", urgencyNames[newLevel]);
-        return;
-    }
-    removeFromQueue(oldLevel - 1, p);
-    patients[p].urgency = newLevel;
-    patients[p].duration = durationFor(newLevel);         /* T3 */
-    patients[p].arrivalTime = getNow();                   /* back of the new queue */
-    enqueue(newLevel - 1, p);
-    printf("[OK] %s changed from %s to %s, visit is now %d min.\n",
-           patients[p].name, urgencyNames[oldLevel], urgencyNames[newLevel], patients[p].duration);
 }
 
 
@@ -526,7 +449,7 @@ void bookAppointment()
     int age, urgency, d, p, a, hour, minute, start, end, next;
 
     printf("\n--- Book appointment ---\n");
-    age = readPatientDetails(name, phone, reason);
+    readPatientDetails(name, &age, phone, reason);
     urgency = readInt("Urgency (1 emergency, 2 urgent, 3 routine): ", 1, 3);
     d = findDoctor(readInt("Doctor id: ", 1, 999));
     hour = readInt("Start hour (0-23): ", 0, 23);
@@ -534,10 +457,8 @@ void bookAppointment()
     start = toMinutes(hour, minute);
     end = start + durationFor(urgency);                   /* T3 */
 
-    if (d == -1) {
-        printf("[!] No doctor with that id.\n");
+    if (noDoctor(d) == 1)
         return;
-    }
     if (canFit(d, start, end) == 0) {
         next = findNextFree(d, start, durationFor(urgency));
         if (next == -1) {
@@ -576,10 +497,8 @@ void bookAppointment()
 /* appointment a is missed: the slot is free again */
 void setMissed(int a)
 {
-    int p = findPatient(appts[a].patientId);
     appts[a].active = 0;
-    if (p != -1)
-        patients[p].status = 3;
+    patients[findPatient(appts[a].patientId)].status = 3;
 }
 
 /* MENU 3 */
@@ -589,42 +508,36 @@ void checkIn()
 
     printf("\n--- Check in ---\n");
     id = readInt("Patient id: ", 1, 9999);
-    p = findPatient(id);
-    a = findAppointmentOf(id);
-    if (p == -1 || patients[p].status != 4 || a == -1) {
+    a = findBooking(id);
+    if (a == -1) {
         printf("[!] Patient %d has no booking to check in.\n", id);
         return;
     }
+    p = findPatient(id);
     if (getNow() > appts[a].startTime + 15) {             /* more than 15 minutes late */
         setMissed(a);
         printf("[!] %s is more than 15 min late, marked missed. The slot is free again.\n", patients[p].name);
         return;
     }
-    if (queues[patients[p].urgency - 1].count == 50) {
-        printf("[!] The queue is full.\n");
-        return;
-    }
     patients[p].status = 0;
     patients[p].arrivalTime = getNow();
-    enqueue(patients[p].urgency - 1, p);
     printf("[OK] %s checked in for appointment %d, waiting.\n", patients[p].name, appts[a].apptId);
 }
 
 /* MENU 7 */
 void markMissed()
 {
-    int id, p, a;
+    int id, a;
 
     printf("\n--- Mark missed ---\n");
     id = readInt("Patient id: ", 1, 9999);
-    p = findPatient(id);
-    a = findAppointmentOf(id);
-    if (p == -1 || patients[p].status != 4 || a == -1) {
+    a = findBooking(id);
+    if (a == -1) {
         printf("[!] Patient %d is not a booked patient who has not arrived.\n", id);
         return;
     }
     setMissed(a);
-    printf("[OK] %s marked missed. The slot is free again.\n", patients[p].name);
+    printf("[OK] %s marked missed. The slot is free again.\n", patients[findPatient(id)].name);
 }
 
 
@@ -671,18 +584,12 @@ int callNextPatient(int d)
     }
     closeVisit(d);
 
-    p = peek(0);                          /* an emergency goes first, even past a booking */
-    if (p != -1) {
-        dequeue(0);
-        startVisit(d, p);
-        return p;
-    }
-    for (level = 1; level <= 2; level++) {        /* then urgent, then routine */
-        p = peek(level);
+    for (level = 1; level <= 3; level++) {        /* emergency, then urgent, then routine */
+        p = nextWaiting(level, -1);
         if (p == -1)
             continue;
-        if (getNow() + patients[p].duration <= nextBooking(d, p)) {   /* must end before the next booking */
-            dequeue(level);
+        /* an emergency is called even past a booking; the others must end before the next booking */
+        if (level == 1 || getNow() + patients[p].duration <= nextBooking(d, p)) {
             startVisit(d, p);
             return p;
         }
@@ -701,9 +608,7 @@ void callNextMenu()
     int d;
     printf("\n--- Call next patient ---\n");
     d = findDoctor(readInt("Doctor id: ", 1, 999));
-    if (d == -1)
-        printf("[!] No doctor with that id.\n");
-    else
+    if (noDoctor(d) == 0)
         callNextPatient(d);
 }
 
@@ -714,7 +619,7 @@ void severeEmergency()
     int age, p, d, c;
 
     printf("\n--- SEVERE EMERGENCY ---\n");
-    age = readPatientDetails(name, phone, reason);
+    readPatientDetails(name, &age, phone, reason);
     p = addPatient(name, age, phone, reason, 1, 0);       /* registered as emergency, 45 min */
     if (p == -1)
         return;
@@ -729,15 +634,16 @@ void severeEmergency()
     }
     for (d = 0; d < doctorCount; d++) {                   /* 2. cut a ROUTINE visit only */
         c = findPatient(doctors[d].currentPatient);
-        if (onDuty(d) == 1 && c != -1 && patients[c].urgency == 3 && enqueueFront(2, c) == 1) {
+        if (onDuty(d) == 1 && c != -1 && patients[c].urgency == 3) {
             patients[c].status = 0;
+            moveToFront(c);                               /* front of the routine line */
             printf("[!] Routine visit of %s cut, %s is first in the routine queue.\n", patients[c].name, patients[c].name);
             startVisit(d, p);
             return;
         }
     }
-    if (enqueueFront(0, p) == 1)                          /* 3. front of the emergency queue */
-        printf("[!] No doctor can be freed now. %s is FIRST in the emergency queue.\n", name);
+    moveToFront(p);                                       /* 3. front of the emergency line */
+    printf("[!] No doctor can be freed now. %s is FIRST in the emergency queue.\n", name);
 }
 
 /* MENU 6 */
@@ -748,10 +654,8 @@ void extendVisit()
     printf("\n--- Extend visit ---\n");
     d = findDoctor(readInt("Doctor id: ", 1, 999));
     extra = readInt("Extra minutes (1-120): ", 1, 120);
-    if (d == -1) {
-        printf("[!] No doctor with that id.\n");
+    if (noDoctor(d) == 1)
         return;
-    }
     p = findPatient(doctors[d].currentPatient);
     if (p == -1 || patients[p].status != 1) {
         printf("[!] %s has no patient in a visit.\n", doctors[d].name);
@@ -772,17 +676,21 @@ void extendVisit()
 /* MENU 9 */
 void showQueues()
 {
-    int level, i, p;
-    char titles[3][12] = {"EMERGENCY", "URGENT", "ROUTINE"};
+    int level, n, p;
+    char titles[4][12] = {"", "EMERGENCY", "URGENT", "ROUTINE"};
 
     printf("\n=== WAITING QUEUES (now ");
     showTime(getNow());
     printf(") ===\n");
-    for (level = 0; level < 3; level++) {
-        printf("%s (%d waiting):\n", titles[level], queues[level].count);
-        for (i = 0; i < queues[level].count; i++) {
-            p = queues[level].items[(queues[level].front + i) % 50];
-            printf("   %d. id %d %s, arrived ", i + 1, patients[p].id, patients[p].name);
+    for (level = 1; level <= 3; level++) {
+        n = 0;
+        for (p = nextWaiting(level, -1); p != -1; p = nextWaiting(level, p))
+            n++;
+        printf("%s (%d waiting):\n", titles[level], n);
+        n = 0;
+        for (p = nextWaiting(level, -1); p != -1; p = nextWaiting(level, p)) {
+            n++;
+            printf("   %d. id %d %s, arrived ", n, patients[p].id, patients[p].name);
             showTime(patients[p].arrivalTime);
             printf(", %d min visit\n", patients[p].duration);
         }
@@ -834,7 +742,6 @@ int main()
     int choice;
 
     loadData();
-    rebuildQueues();
     setClock();
 
     do {
