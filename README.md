@@ -26,6 +26,8 @@ npm start
 ```
 Open http://localhost:3000. Use the **test clock** at the top to set the clinic time (e.g. 09:00).
 
+**Demo data:** in the Data files tab, **Load demo data (clock 09:10)** fills the 3 files with a ready morning (files in `backend/demo/`, script in `docs/demo-script.md`).
+
 **Live txt files:** the page re-reads `patients.txt`, `doctors.txt` and `appointments.txt` every 2 seconds (the `watch` request only reads the files, it does not start the C program). If you change a file by hand, or use the C program in a console on the same folder (`backend/data`), the page updates by itself.
 
 ## Run only the console version (Tier 0 menu)

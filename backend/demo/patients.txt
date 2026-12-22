@@ -1,0 +1,9 @@
+1,Ali Raza,34,03001110001,Fever,3,540,15,0
+2,Sana Malik,8,03001110002,Cough and fever,2,542,30,0
+3,Hamza Ahmed,55,03001110003,Chest pain,1,545,45,0
+4,Zara Khan,27,03001110004,Headache,3,548,15,0
+5,Bilal Hussain,41,03001110005,Skin check,3,0,15,4
+6,Ayesha Noor,6,03001110006,Ear pain,2,0,30,4
+7,Usman Tariq,62,03001110007,Rash follow-up,3,0,15,4
+8,Maria Iqbal,30,03001110008,Back pain,3,0,15,3
+9,Kamran Shah,45,03001110009,Blood pressure,3,530,15,2

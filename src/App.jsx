@@ -151,7 +151,7 @@ export default function App() {
         {tab === "patients" && <PatientsTable data={data} run={run} />}
         {tab === "appts" && <AppointmentsTable data={data} />}
         {tab === "report" && <Report run={run} now={clock.now} />}
-        {tab === "files" && <DataFiles data={data} run={run} />}
+        {tab === "files" && <DataFiles data={data} run={run} clock={clock} />}
       </main>
 
       {showSevere && <SevereModal run={run} onClose={() => setShowSevere(false)} />}
@@ -671,7 +671,7 @@ const HEADERS = {
   "appointments.txt": "id, patientId, doctorId, start, end, active",
 };
 
-function DataFiles({ data, run }) {
+function DataFiles({ data, run, clock }) {
   return (
     <div className="card">
       <h2>Data files <span className="hint">saved by the C program after every action; the page re-reads them every 2 seconds (live)</span></h2>
@@ -688,6 +688,19 @@ function DataFiles({ data, run }) {
           </div>
         ))}
       </div>
+      <button
+        className="btn primary"
+        style={{ marginRight: 8 }}
+        onClick={() => {
+          if (confirm("Replace all data with the demo morning (9 patients, 4 appointments, clock 09:10)?")) {
+            clock.setMode("test");
+            clock.setTest(550);
+            run("demo");
+          }
+        }}
+      >
+        Load demo data (clock 09:10)
+      </button>
       <button
         className="btn ghost"
         onClick={() => {
