@@ -2,10 +2,11 @@
 
 PSPF semester project · Saad Azfar (027) · Syed Mohsin Raza (023)
 
-- **Back end:** `backend/clinic.c` — one C program (structs, arrays, circular queues, text files).
+- **Back end:** `backend/clinic.c` — one C program (structs, arrays, pointers, text files). The waiting line is a plain scan of the `patients` array (no queue structure).
 - **Data:** `patients.txt`, `doctors.txt`, `appointments.txt` (saved on your own computer in `backend/data/`).
 - **Front end:** React page (`src/`). It runs the C program for every action and shows what C printed.
-- **Explanation for the viva:** [GUIDE.md](GUIDE.md)
+- **Live site:** https://pspf-clinic-saad-4985.vercel.app (online data resets when the server sleeps; for the viva demo use **Load demo data**).
+- **Explanation for the viva:** [GUIDE.md](GUIDE.md) (short guide), [docs/viva-code-book.pdf](docs/viva-code-book.pdf) (all the code, chunk by chunk), [docs/viva-split.pdf](docs/viva-split.pdf) (one page: who explains what), [docs/function-call-diagram.pdf](docs/function-call-diagram.pdf), [docs/demo-script.md](docs/demo-script.md).
 
 ## Run it on your computer
 
@@ -43,9 +44,12 @@ Type the hour and minute, then use the menu.
 |---|---|
 | `backend/clinic.c` | all the logic (the part we explain) |
 | `backend/starter/` | starting files: 3 doctors, no patients |
+| `backend/demo/` | demo morning: 9 patients, 4 appointments (use with the clock at 09:10) |
 | `backend/data/` | the live data files (created on first run) |
 | `lib/clinicRunner.js` | types the page's answers into the C menu and reads the files back |
 | `server.js` | local web server · `api/clinic.js` same thing on Vercel |
 | `src/App.jsx` | the web page |
+| `docs/` | viva PDFs, function call diagram, demo script |
+| `AI_USE_LOG.md` | AI use log (to be rewritten in the group's own words) |
 
 On Vercel the server can only write to `/tmp`, which is wiped when the server sleeps, so online data resets from time to time. For the demo, run it locally: the `.txt` files then stay on your disk.
